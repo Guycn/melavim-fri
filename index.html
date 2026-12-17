@@ -1,20 +1,116 @@
 <!DOCTYPE html>
 <html lang="he" dir="rtl">
 <head>
-<meta charset="UTF-8">
-<title>חיפוש מלווים</title>
-<link rel="stylesheet" href="style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>סידור הסעות</title>
+<style>
+:root{--bg:#f3f5f7;--card:#fff;--ink:#17242f;--mut:#566470;--line:#d9e0e6;--head:#17344a;--up:#8a5200;--upbg:#ffe7b3;--dn:#0b5f78;--dnbg:#cdebf3;--warn:#8f1d1d;--warnbg:#fde3e0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 "Heebo","Segoe UI",Arial,sans-serif}
+header{background:var(--head);color:#fff;padding:18px 16px 20px}
+.w{max-width:1080px;margin:0 auto}
+h1{margin:0;font-size:26px;line-height:1.2}
+header p{margin:4px 0 0;font-size:18px}
+.tools{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:12px 16px}
+.tools .w{display:grid;gap:10px}
+select,input{width:100%;min-height:48px;font:inherit;color:inherit;background:var(--card);border:1px solid #8996a1;border-radius:8px;padding:8px 12px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+button{min-height:44px;font:inherit;font-weight:600;border:1px solid #8996a1;border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--head);color:#fff;border-color:var(--head)}
+:focus-visible{outline:3px solid #2684c6;outline-offset:2px}
+main{padding:14px 16px 48px}
+.msg{padding:12px 14px;border-radius:8px;background:var(--warnbg);color:var(--warn);font-weight:600;margin:0 0 12px}
+#sum{margin:0 0 4px;color:var(--mut)}
+section{display:grid;grid-template-columns:62px 1fr;gap:10px;padding:14px 0;border-top:1px solid var(--line)}
+section h2{margin:8px 0 0;font-size:22px;font-variant-numeric:tabular-nums}
+.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}
+article{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.tags{display:flex;flex-wrap:wrap;gap:6px;font-size:14px;font-weight:600}
+.tags span{padding:1px 9px;border-radius:5px;background:#e8edf1}
+.tags .up{background:var(--upbg);color:var(--up)}.tags .dn{background:var(--dnbg);color:var(--dn)}
+h3{margin:8px 0;font-size:19px;line-height:1.3;overflow-wrap:anywhere}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:3px 10px}
+dt{color:var(--mut)}dd{margin:0}
+a{color:#07587f;white-space:nowrap;display:inline-block;padding:4px 0}
+.note{margin:8px 0 0;padding-top:8px;border-top:1px solid var(--line)}
+@media(min-width:760px){.tools .w{grid-template-columns:1fr 1fr 1.1fr}}
+@media print{.tools{display:none}header{background:none;color:#000;padding:0}article{break-inside:avoid}body{background:#fff;font-size:12px}.grid{grid-template-columns:1fr 1fr}}
+</style>
 </head>
-
 <body>
-
-<h1>מערכת חיפוש מלווים</h1>
-
-<input type="text" id="search" placeholder="🔍 חפש...">
-
-<table id="table"></table>
-
-<script src="script.js"></script>
-
+<header><div class="w"><h1>סידור הסעות</h1><p id="date">טוען…</p></div></header>
+<div class="tools"><div class="w">
+<select id="who" aria-label="בחירת מלווה"><option value="">כל המלווים – בחרו את השם שלכם</option></select>
+<input id="q" type="search" placeholder="חיפוש מוסד, נהג או מלווה" aria-label="חיפוש">
+<div class="seg"><button data-k="" aria-pressed="true">הכל</button><button data-k="איסוף" aria-pressed="false">איסוף</button><button data-k="פיזור" aria-pressed="false">פיזור</button></div>
+</div></div>
+<main class="w"><div id="alerts"></div><p id="sum" aria-live="polite"></p><div id="list"></div></main>
+<script>
+// בכל שבוע מחליפים רק את הקובץ הזה, באותו שם:
+const FILE='data.csv';
+const $=i=>document.getElementById(i);
+let rides=[],kind='';
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function csv(t){const R=[];let r=[],f='',q=false;for(let i=0;i<t.length;i++){const c=t[i];
+ if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+ else if(c==='"')q=true;else if(c===','){r.push(f);f=''}
+ else if(c==='\n'){r.push(f);R.push(r);r=[];f=''}else if(c!=='\r')f+=c}
+ if(f||r.length){r.push(f);R.push(r)}return R}
+const PH=/0\d{1,2}-?\d{7}/;
+const digits=s=>s.replace(/\D/g,'');
+const nice=s=>{s=digits(s);return s.slice(0,-7)+'-'+s.slice(-7)};
+function parse(r){
+ const note=(r[6]||'').replace(/\s+/g,' ').trim(),esc=[],extra=[];
+ note.split('|').map(s=>s.trim()).filter(Boolean).forEach(s=>{
+  if(/ללא ליווי/.test(s)||/^מלוו\S*\s*:?\s*אין$/.test(s))return;
+  if(!/^מלוו/.test(s)){extra.push(s);return}
+  s.replace(/^מלוו(ה|ים|ות)?\s*:?\s*/,'').split('+').forEach(p=>{
+   const m=p.match(PH),name=p.replace(PH,'').replace(/[\s\-:]+$/,'').trim();
+   if(name||m)esc.push({name,phone:m?digits(m[0]):'',id:m?digits(m[0]):name})})});
+ let d=r[4].trim(),line='';
+ const m=d.match(/\s*-\s*(קו\s*\d+.*)$/);if(m){line=m[1];d=d.slice(0,m.index)}
+ d=d.replace(/^כ"ס ל(?=בי"ס|בית|גן|גלילי|נווה)/,'').replace(/^כ"ס /,'').replace(/ ל?כ"ס$/,'').replace(/\s*\+\s*/g,' + ');
+ return{date:r[0].trim(),car:r[1].trim(),time:r[2].trim().split(':').slice(0,2).join(':'),kind:r[3].trim(),title:d,line,driver:r[5].trim(),esc,extra,raw:r.join(' ')}}
+const mins=t=>{const[a,b]=t.split(':');return a*60+ +b};
+function alertMsg(t){$('alerts').append(el('p','msg',t))}
+function load(text){
+ rides=csv(text.replace(/^\uFEFF/,'')).filter(r=>/^\d{1,2}\/\d{1,2}\/\d{4}/.test((r[0]||'').trim())&&r.length>=6).map(parse).sort((a,b)=>mins(a.time)-mins(b.time));
+ if(!rides.length)throw 0;
+ $('date').textContent=[...new Set(rides.map(r=>r.date))].map(s=>{const[d,m,y]=s.split('/');return new Date(y,m-1,d).toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}).join(' | ');
+ const last=Math.max(...rides.map(r=>{const[d,m,y]=r.date.split('/');return +new Date(y,m-1,d,23,59)}));
+ if(last<Date.now())alertMsg('שימו לב: הסידור הזה הוא לתאריך שכבר עבר.');
+ const E=new Map();rides.forEach(r=>r.esc.forEach(e=>{if(!E.has(e.id))E.set(e.id,e.name)}));
+ [...E].sort((a,b)=>a[1].localeCompare(b[1],'he')).forEach(([id,n])=>{const o=el('option','',n);o.value=id;$('who').append(o)});
+ let s=null;try{s=JSON.parse(localStorage.getItem('escort'))}catch(e){}
+ if(s&&s.id){if(E.has(s.id))$('who').value=s.id;else alertMsg(s.name+': אין לך נסיעות בסידור הזה. מוצג הסידור המלא.')}
+ draw()}
+function phone(p){const a=el('a','',nice(p));a.href='tel:'+p;a.dir='ltr';return a}
+function draw(){
+ const id=$('who').value,q=$('q').value.trim().split(/\s+/).filter(Boolean);
+ const v=rides.filter(r=>(!id||r.esc.some(e=>e.id===id))&&(!kind||r.kind===kind)&&q.every(w=>r.raw.includes(w)));
+ $('sum').textContent=v.length?(v.length===1?'נסיעה אחת':v.length+' נסיעות'):'לא נמצאו נסיעות. נסו לשנות את החיפוש או את הסינון.';
+ const L=$('list');L.textContent='';let t=null,g;
+ v.forEach(r=>{
+  if(r.time!==t){t=r.time;const s=el('section');s.append(el('h2','',t));g=el('div','grid');s.append(g);L.append(s)}
+  const a=el('article'),tg=el('div','tags');
+  tg.append(el('span',r.kind==='פיזור'?'dn':'up',r.kind));if(r.line)tg.append(el('span','',r.line));tg.append(el('span','',r.car));
+  const dl=el('dl');dl.append(el('dt','','נהג'),el('dd','',r.driver||'לא צוין'));
+  dl.append(el('dt','',r.esc.length>1?'מלווים':'מלווה'));const dd=el('dd');
+  if(!r.esc.length)dd.textContent='ללא מלווה';
+  r.esc.forEach(e=>{const x=el('div','',e.name+' ');if(e.phone)x.append(phone(e.phone));dd.append(x)});
+  dl.append(dd);a.append(tg,el('h3','',r.title),dl);
+  r.extra.forEach(n=>{const p=el('p','note'),m=n.match(PH);p.textContent='הערה: '+n.replace(PH,'').trim()+' ';if(m)p.append(phone(digits(m[0])));a.append(p)});
+  g.append(a)})}
+$('who').onchange=()=>{const s=$('who');try{s.value?localStorage.setItem('escort',JSON.stringify({id:s.value,name:s.selectedOptions[0].text})):localStorage.removeItem('escort')}catch(e){}draw();scrollTo(0,0)};
+$('q').oninput=draw;
+document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{kind=b.dataset.k;document.querySelectorAll('[data-k]').forEach(x=>x.setAttribute('aria-pressed',x===b));draw()});
+(async()=>{try{
+ let t=window.PREVIEW;
+ if(!t){const r=await fetch(FILE+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;const b=await r.arrayBuffer();
+  try{t=new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(e){t=new TextDecoder('windows-1255').decode(b)}}
+ load(t)}catch(e){$('date').textContent='';alertMsg('הסידור לא נטען. צריך לוודא שהקובץ '+FILE+' נמצא ליד העמוד ושהוא תקין.')}})();
+</script>
 </body>
 </html>
